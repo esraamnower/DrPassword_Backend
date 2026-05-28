@@ -45,4 +45,10 @@ class User extends Authenticatable
             'password' => 'hashed',
         ];
     }
+
+    // علاقة المستخدم بالحسابات التابعة له
+    public function accounts()
+    {
+        return $this->hasMany(Account::class);
+    }
 }
