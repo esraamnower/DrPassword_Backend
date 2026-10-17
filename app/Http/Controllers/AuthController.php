@@ -2,35 +2,34 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use App\Models\User;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 
 class AuthController extends Controller
 {
-    public function login(Request $request)
+    public function login(Request $request): JsonResponse
     {
         $credentials = $request->validate([
             'email' => 'required|email',
-            'password' => 'required',
+            'password' => 'required|string',
         ]);
 
-        if (Auth::attempt($credentials)) {
-            $user = Auth::user();
-            // إنشاء التوكن باستخدام Sanctum
-            $token = $user->createToken('auth_token')->plainTextToken;
+        $user = User::where('email', $credentials['email'])->first();
 
-            return response()->json([
-                'message' => 'تم تسجيل الدخول بنجاح',
-                'token' => $token,
-                'user' => $user
-            ], 200);
+        if (! $user || ! Hash::check($credentials['password'], $user->password)) {
+            return response()->json(['message' => 'بيانات الدخول غير صحيحة'], 401);
         }
 
-        return response()->json(['message' => 'بيانات الدخول غير صحيحة'], 401);
+        return response()->json([
+            'message' => 'تم تسجيل الدخول بنجاح',
+            'token' => $user->createToken('auth_token')->plainTextToken,
+            'user' => $user,
+        ], 200);
     }
 
-    public function register(Request $request)
+    public function register(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
@@ -38,24 +37,20 @@ class AuthController extends Controller
             'password' => 'required|string|min:8',
         ]);
 
-        $user = User::create([
-            'name' => $validated['name'],
-            'email' => $validated['email'],
-            'password' => bcrypt($validated['password']),
-        ]);
-
-        $token = $user->createToken('auth_token')->plainTextToken;
+        // التشفير يتم تلقائياً عبر cast hashed في موديل User
+        $user = User::create($validated);
 
         return response()->json([
             'message' => 'تم إنشاء الحساب بنجاح',
-            'token' => $token,
-            'user' => $user
+            'token' => $user->createToken('auth_token')->plainTextToken,
+            'user' => $user,
         ], 201);
     }
 
-    public function logout(Request $request)
+    public function logout(Request $request): JsonResponse
     {
         $request->user()->currentAccessToken()->delete();
+
         return response()->json(['message' => 'تم تسجيل الخروج بنجاح'], 200);
     }
 }
