@@ -2,111 +2,92 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreAccountRequest;
+use App\Http\Requests\SyncAccountsRequest;
+use App\Http\Requests\UpdateAccountRequest;
+use App\Http\Resources\AccountResource;
 use App\Models\Account;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class AccountController extends Controller
 {
-    // جلب الحسابات مع دعم الفلترة (البحث)
-    public function index(Request $request)
+    // جلب الحسابات مع دعم البحث. يرجع مصفوفة مباشرة (بدون data) لأن تطبيق Flutter يتوقع ذلك
+    public function index(Request $request): JsonResponse
     {
-        $query = Account::where('user_id', Auth::id());
+        $query = $request->user()->accounts();
 
-        // إذا تم إرسال كلمة بحث من الفرونت إند
-        if ($request->has('search') && $request->search != '') {
-            $search = $request->search;
-            $query->where(function($q) use ($search) {
-                $q->where('platform_name', 'like', "%{$search}%")
-                  ->orWhere('username', 'like', "%{$search}%");
+        if ($request->filled('search')) {
+            // نستخدم ! كحرف هروب حتى يعمل على SQLite وMySQL معاً
+            $search = '%'.addcslashes($request->string('search'), '!%_').'%';
+            $query->where(function ($q) use ($search) {
+                $q->whereRaw("platform_name LIKE ? ESCAPE '!'", [$search])
+                    ->orWhereRaw("username LIKE ? ESCAPE '!'", [$search]);
             });
         }
 
-        $accounts = $query->get(); 
-        return response()->json($accounts, 200);
+        return response()->json(AccountResource::collection($query->get())->resolve(), 200);
     }
 
-    // إضافة حساب جديد
-    public function store(Request $request)
+    public function store(StoreAccountRequest $request): JsonResponse
     {
-        // التحقق من صحة البيانات القادمة من Flutter
-        $validated = $request->validate([
-            'platform_name' => 'required|string|max:255',
-            'username'      => 'required|string|max:255',
-            'password'      => 'required|string',
-        ]);
+        $account = $request->user()->accounts()->create($request->validated());
 
-        $account = Account::create([
-            'user_id'       => Auth::id(),
-            'platform_name' => $validated['platform_name'],
-            'username'      => $validated['username'],
-            'password'      => $validated['password'], // سيتم تشفيرها تلقائياً بسبب الـ Casts
-        ]);
-
-        return response()->json(['message' => 'تمت إضافة الحساب بنجاح', 'account' => $account], 201);
+        return response()->json([
+            'message' => 'تمت إضافة الحساب بنجاح',
+            'account' => AccountResource::make($account)->resolve(),
+        ], 201);
     }
 
-    // تعديل حساب موجود
-    public function update(Request $request, $id)
+    public function update(UpdateAccountRequest $request, Account $account): JsonResponse
     {
-        $account = Account::where('id', $id)->where('user_id', Auth::id())->first();
-        
-        if (!$account) {
-            return response()->json(['message' => 'الحساب غير موجود'], 404);
+        $account->update($request->validated());
+
+        return response()->json([
+            'message' => 'تم تعديل الحساب بنجاح',
+            'account' => AccountResource::make($account)->resolve(),
+        ], 200);
+    }
+
+    public function destroy(Account $account): JsonResponse
+    {
+        $account->delete();
+
+        return response()->json(['message' => 'تم حذف الحساب بنجاح'], 200);
+    }
+
+    // مزامنة الحسابات: إذا أُرسل id يُحدَّث الحساب نفسه (حتى لو تغيّر اسم المستخدم)، وإلا يُطابَق بالمنصة واسم المستخدم
+    public function sync(SyncAccountsRequest $request): JsonResponse
+    {
+        $user = $request->user();
+
+        try {
+            $synced = DB::transaction(function () use ($request, $user) {
+                return collect($request->validated('accounts'))->map(function (array $data) use ($user) {
+                    $account = isset($data['id']) ? $user->accounts()->find($data['id']) : null;
+                    $account ??= $user->accounts()->firstOrNew([
+                        'platform_name' => $data['platform_name'],
+                        'username' => $data['username'],
+                    ]);
+
+                    $account->fill([
+                        'platform_name' => $data['platform_name'],
+                        'username' => $data['username'],
+                        'password' => $data['password'],
+                    ])->save();
+
+                    return $account;
+                });
+            });
+        } catch (UniqueConstraintViolationException) {
+            return response()->json(['message' => 'تعارض في البيانات: حساب مكرر ضمن المزامنة'], 422);
         }
 
-        $validated = $request->validate([
-            'platform_name' => 'sometimes|required|string|max:255',
-            'username'      => 'sometimes|required|string|max:255',
-            'password'      => 'sometimes|required|string',
-        ]);
-
-        $account->update($validated);
-
-        return response()->json(['message' => 'تم تعديل الحساب بنجاح', 'account' => $account], 200);
-    }
-
-    // حذف حساب محدد
-    public function destroy($id)
-    {
-        // البحث عن الحساب بشرط أن يكون صاحبه هو المستخدم الحالي
-        $account = Account::where('id', $id)->where('user_id', Auth::id())->first();
-        
-        if ($account) {
-            $account->delete();
-            return response()->json(['message' => 'تم حذف الحساب بنجاح'], 200);
-        }
-        
-        return response()->json(['message' => 'الحساب غير موجود أو ليس لديك صلاحية لحذفه'], 404);
-    }
-
-    // مزامنة الحسابات من الجهاز إلى الخادم
-    public function sync(Request $request)
-    {
-        $validated = $request->validate([
-            'accounts' => 'required|array',
-            'accounts.*.platform_name' => 'required|string|max:255',
-            'accounts.*.username'      => 'required|string|max:255',
-            'accounts.*.password'      => 'required|string',
-        ]);
-
-        $syncedAccounts = [];
-
-        foreach ($validated['accounts'] as $accountData) {
-            // نستخدم updateOrCreate لتحديث الحساب إذا كان موجوداً أو إنشائه إن لم يكن
-            $account = Account::updateOrCreate(
-                [
-                    'user_id'       => Auth::id(),
-                    'platform_name' => $accountData['platform_name'],
-                    'username'      => $accountData['username'],
-                ],
-                [
-                    'password'      => $accountData['password'],
-                ]
-            );
-            $syncedAccounts[] = $account;
-        }
-
-        return response()->json(['message' => 'تمت المزامنة بنجاح', 'accounts' => $syncedAccounts], 200);
+        return response()->json([
+            'message' => 'تمت المزامنة بنجاح',
+            'accounts' => AccountResource::collection($synced)->resolve(),
+        ], 200);
     }
 }

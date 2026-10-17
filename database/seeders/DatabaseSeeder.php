@@ -2,17 +2,21 @@
 
 namespace Database\Seeders;
 
-use Illuminate\Database\Seeder;
 use App\Models\User;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
+        // مستخدم تجريبي بكلمة سر معروفة: للبيئة المحلية فقط
+        if (! app()->environment('local')) {
+            return;
+        }
+
         User::updateOrCreate(
             ['email' => 'test@test.com'],
-            ['name' => 'مستخدم تجريبي', 'password' => Hash::make('password123')]
+            ['name' => 'مستخدم تجريبي', 'password' => 'password123'] // يُشفَّر عبر cast
         );
     }
 }

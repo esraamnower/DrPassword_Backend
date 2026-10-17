@@ -1,59 +1,90 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# 🔐 DrPasswords — Backend API
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+REST API for **DrPasswords**, a physical password manager that pairs a **Flutter mobile app** with an **ESP32 device** (connected to the app over Bluetooth LE). This service handles user authentication, encrypted credential storage, and cloud synchronization.
 
-## About Laravel
+## 🧩 System Overview
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+```
+┌──────────────┐   Bluetooth LE   ┌──────────────┐     HTTPS / REST     ┌──────────────┐
+│ ESP32 Device │ ◄──────────────► │ Flutter App  │ ◄──────────────────► │ Laravel API  │
+└──────────────┘                  └──────────────┘                      └──────────────┘
+                                                                          (this repo)
+```
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+| Part | Repository |
+|---|---|
+| Backend API | **this repo** |
+| Mobile app (Flutter) | [mghannam954-lgtm/DrPasswords](https://github.com/mghannam954-lgtm/DrPasswords) |
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+## ✨ Features
 
-## Learning Laravel
+- **Token authentication** with Laravel Sanctum
+- **Encrypted credential storage** — saved passwords are encrypted with AES-256 (Laravel `encrypted` cast) and readable only by their owner
+- **CRUD** for saved accounts, always scoped to the logged-in user (other users' accounts return `404`)
+- **Search** by platform name or username
+- **Bulk sync** endpoint (supports `id` so a renamed username updates the same record instead of duplicating it)
+- **Rate-limited** login/register (5 attempts/min per email + IP) to slow brute-force attacks
+- Always-JSON API errors (`401`, `404`, `422`, `429`)
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+## 🔒 Security Design
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+| Data | Method | Why |
+|---|---|---|
+| User login password | **Hashed** (bcrypt) | Only needs to be verified, never read back |
+| Stored account passwords | **Encrypted** (AES-256) | Must be decrypted and shown to the owner |
+| API access | **Bearer tokens** (Sanctum) | Stateless auth for mobile clients |
 
-## Laravel Sponsors
+> ⚠️ Encryption depends on `APP_KEY`. **If it is lost or changed, every stored password becomes unrecoverable** — back it up somewhere safe and never commit `.env`.
+> ⚠️ Passwords are returned in clear text to their owner, so deploy **only over HTTPS** (enforced automatically when `APP_ENV=production`) and set `APP_DEBUG=false`.
+> The seeder's demo user (`test@test.com`) is created in the `local` environment only.
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+## 📡 API Endpoints
 
-### Premium Partners
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| POST | `/api/register` | — | Create a user, returns a token |
+| POST | `/api/login` | — | Log in, returns a token |
+| POST | `/api/logout` | ✅ | Revoke the current token |
+| GET | `/api/accounts?search=` | ✅ | List saved accounts (plain JSON array) |
+| POST | `/api/accounts` | ✅ | Add an account (`201`) |
+| PUT | `/api/accounts/{id}` | ✅ | Update an account |
+| DELETE | `/api/accounts/{id}` | ✅ | Delete an account |
+| POST | `/api/accounts/sync` | ✅ | Bulk upsert (max 500 per request) |
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+Authenticated requests need `Authorization: Bearer <token>`.
 
-## Contributing
+```http
+POST /api/accounts
+Authorization: Bearer 1|abc...
+Content-Type: application/json
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+{ "platform_name": "GitHub", "username": "user@example.com", "password": "S3cure!Pass" }
+```
 
-## Code of Conduct
+## 🚀 Getting Started
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+```bash
+git clone https://github.com/israamunawwar/DrPassword_Backend.git
+cd DrPassword_Backend
 
-## Security Vulnerabilities
+composer install
+cp .env.example .env
+php artisan key:generate
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+touch database/database.sqlite   # or configure MySQL in .env
+php artisan migrate
+php artisan serve --host=0.0.0.0
+```
 
-## License
+Run the tests with `php artisan test`.
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+## 🧭 Roadmap
+
+- [ ] Pagination for `GET /api/accounts` (needs a coordinated change in the Flutter app)
+- [ ] End-to-end encryption on the client, so the server never sees plaintext passwords
+- [ ] Audit log and password-strength checks
+
+## 👥 Team
+
+- **Israa Munawwar** — Backend API · [GitHub](https://github.com/israamunawwar)
+- **mghannam954-lgtm** — Flutter app · [GitHub](https://github.com/mghannam954-lgtm)

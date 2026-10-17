@@ -13,11 +13,11 @@ return new class extends Migration
     {
         Schema::create('accounts', function (Blueprint $table) {
             $table->id();
-           $table->foreignId('user_id')->constrained()->onDelete('cascade');
-           $table->string('platform_name');
-           $table->string('username');
-           $table->text('password');
-           $table->timestamps();
+            $table->foreignId('user_id')->constrained()->onDelete('cascade');
+            $table->string('platform_name');
+            $table->string('username');
+            $table->text('password');
+            $table->timestamps();
         });
     }
 

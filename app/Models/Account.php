@@ -10,17 +10,16 @@ class Account extends Model
     use HasFactory;
 
     protected $fillable = [
-        'user_id',
         'platform_name',
         'username',
         'password',
     ];
 
-    // تشفير كلمة المرور تلقائياً قبل حفظها في الداتا بيز
+    // تشفير كلمة المرور (AES-256) قبل الحفظ، وفكّ تشفيرها تلقائياً عند القراءة
     protected function casts(): array
     {
         return [
-            'password' => 'hashed',
+            'password' => 'encrypted',
         ];
     }
 
